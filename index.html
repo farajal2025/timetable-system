@@ -1,0 +1,1847 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>منظومة إعداد الجداول الدراسية وتوزيع القاعات وجداول الامتحانات</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Cairo', 'Inter', sans-serif; background-color: #f8fafc; color: #0f172a; }
+    .tab-active { background-color: #1e3a8a; color: #ffffff; box-shadow: 0 4px 12px rgba(30, 58, 138, 0.25); }
+    .conflict-pulse { animation: pulseBorder 2s infinite; }
+    @keyframes pulseBorder {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.35); }
+      50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); }
+    }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: white !important; }
+      .print-full { width: 100% !important; margin: 0 !important; padding: 0 !important; }
+    }
+    body.role-student .admin-only { display: none !important; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col lg:flex-row">
+
+  <!-- Login / Role Selection Overlay -->
+  <div id="login-overlay" class="fixed inset-0 z-50 bg-slate-900/90 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-3xl shadow-2xl max-w-2xl w-full p-6 sm:p-8 space-y-6 border border-slate-200">
+      <div class="text-center space-y-2">
+        <div class="w-14 h-14 rounded-2xl bg-blue-700 text-white flex items-center justify-center mx-auto shadow-lg">
+          <i data-lucide="calendar-check-2" class="w-8 h-8"></i>
+        </div>
+        <p id="login-inst-name" class="text-sm font-extrabold text-blue-700">المؤسسة الأكاديمية</p>
+        <h2 id="login-platform-title" class="text-2xl font-extrabold text-slate-900">منظومة إدارة الجداول الدراسية والامتحانات</h2>
+        <p class="text-sm text-slate-500">اختر نوع المستخدم للدخول إلى النظام</p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <!-- Student Card -->
+        <div class="rounded-2xl border-2 border-emerald-200 bg-emerald-50/50 p-5 flex flex-col justify-between space-y-4">
+          <div class="space-y-2">
+            <div class="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
+              <i data-lucide="graduation-cap" class="w-5 h-5"></i>
+            </div>
+            <h3 class="text-lg font-extrabold text-emerald-950">حساب الطالب</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">عرض وطباعة الجدول الدراسي الأسبوعي وجدول الامتحانات النهائية فقط دون صلاحية التعديل.</p>
+          </div>
+          <div class="space-y-2.5">
+            <select id="login-student-sem" class="w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
+              <option value="all">جميع الفصول الدراسية</option>
+              <option value="1">الفصل الأول</option>
+              <option value="2">الفصل الثاني</option>
+              <option value="3">الفصل الثالث</option>
+              <option value="4">الفصل الرابع</option>
+              <option value="5">الفصل الخامس</option>
+              <option value="6">الفصل السادس</option>
+              <option value="7">الفصل السابع</option>
+              <option value="8">الفصل الثامن</option>
+            </select>
+            <button type="button" onclick="loginAsStudent()" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition">
+              دخول كطالب
+            </button>
+          </div>
+        </div>
+
+        <!-- Admin Card -->
+        <div class="rounded-2xl border-2 border-blue-200 bg-blue-50/50 p-5 flex flex-col justify-between space-y-4">
+          <div class="space-y-2">
+            <div class="w-10 h-10 rounded-xl bg-blue-700 text-white flex items-center justify-center">
+              <i data-lucide="shield-check" class="w-5 h-5"></i>
+            </div>
+            <h3 class="text-lg font-extrabold text-blue-950">مدير النظام</h3>
+            <p class="text-xs text-slate-600 leading-relaxed">صلاحيات كاملة لإدارة القاعات والأساتذة والمقررات، وبناء الجداول والامتحانات، وكشف التعارضات.</p>
+          </div>
+          <div class="space-y-2.5">
+            <div>
+              <input type="password" id="login-admin-pass" placeholder="أدخل رمز المرور" class="w-full rounded-xl border border-blue-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700" />
+            </div>
+            <button type="button" onclick="loginAsAdmin()" class="w-full py-2.5 px-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold shadow-sm transition">
+              دخول كمدير النظام
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sidebar Navigation -->
+  <aside class="no-print w-full lg:w-72 bg-slate-900 text-slate-100 flex-shrink-0 flex flex-col justify-between shadow-xl">
+    <div>
+      <div class="p-6 border-b border-slate-800 flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-blue-600 flex items-center justify-center shadow-lg">
+          <i data-lucide="calendar-check-2" class="w-6 h-6 text-white"></i>
+        </div>
+        <div>
+          <p id="sidebar-inst-name" class="text-[11px] font-bold text-blue-300 leading-tight">المؤسسة الأكاديمية</p>
+          <h1 id="sidebar-platform-title" class="font-extrabold text-base leading-tight mt-0.5">منظومة الجداول الذكية</h1>
+          <p id="sidebar-platform-sub" class="text-xs text-slate-400 mt-0.5">كشف التعارضات وتوزيع القاعات</p>
+        </div>
+      </div>
+
+      <nav class="p-4 space-y-1.5" id="main-nav">
+        <button data-view="dashboard" class="nav-btn admin-only w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition tab-active">
+          <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
+          <span>لوحة التحكم والإحصائيات</span>
+        </button>
+        <button data-view="timetable" class="nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800 transition">
+          <i data-lucide="table-2" class="w-5 h-5"></i>
+          <span>الجدول الدراسي الأسبوعي</span>
+        </button>
+        <button data-view="exams" class="nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800 transition">
+          <i data-lucide="file-check-2" class="w-5 h-5"></i>
+          <span>جداول الامتحانات النهائية</span>
+        </button>
+        <button data-view="master" class="nav-btn admin-only w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800 transition">
+          <i data-lucide="database" class="w-5 h-5"></i>
+          <span>القاعات والأقسام والأساتذة والمقررات</span>
+        </button>
+        <button data-view="conflicts" class="nav-btn admin-only w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800 transition">
+          <span class="flex items-center gap-3">
+            <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+            <span>مركز كشف التعارضات</span>
+          </span>
+          <span id="nav-conflict-badge" class="px-2 py-0.5 text-xs font-bold rounded-full bg-red-600 text-white hidden">0</span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="p-4 m-4 rounded-xl bg-slate-800/80 border border-slate-700 text-xs text-slate-300 space-y-2">
+      <div class="flex items-center gap-2 text-amber-400 font-bold">
+        <i data-lucide="graduation-cap" class="w-4 h-4"></i>
+        <span>مشروع تخرج أكاديمي</span>
+      </div>
+      <p class="leading-relaxed text-slate-400">محرك جدولة ذكي يدعم كشف تعارضات القاعات، الأساتذة، الدفعات، والسعة الاستيعابية تلقائياً.</p>
+      <div id="role-badge" class="py-1.5 px-2.5 rounded-lg bg-blue-900/60 border border-blue-700 text-blue-200 font-bold text-center">
+        الدور: مدير النظام
+      </div>
+      <button type="button" onclick="openChangePassModal()" class="admin-only w-full mt-1 py-1.5 px-3 rounded-lg bg-indigo-800/80 hover:bg-indigo-700 text-indigo-100 font-semibold transition">
+        تغيير رمز مرور المدير
+      </button>
+      <button type="button" onclick="logoutToRoleScreen()" class="w-full mt-1 py-1.5 px-3 rounded-lg bg-rose-900/60 hover:bg-rose-800 text-rose-100 font-semibold transition">
+        تبديل المستخدم / تسجيل الخروج
+      </button>
+    </div>
+  </aside>
+
+  <!-- Main Content -->
+  <main class="flex-1 p-4 sm:p-6 lg:p-8 overflow-x-hidden print-full">
+
+    <!-- Toast Notification -->
+    <div id="toast-container" class="fixed bottom-5 left-5 z-50 space-y-2 no-print"></div>
+
+    <!-- VIEW 1: DASHBOARD -->
+    <section id="view-dashboard" class="view-section space-y-6">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 class="text-2xl font-extrabold text-slate-900">لوحة التحكم والملخص التنفيذي</h2>
+          <p class="text-sm text-slate-500 mt-1">نظرة شاملة على حالة الجداول الدراسية، استغلال القاعات، والتعارضات المكتشفة</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="dash-auto-schedule" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold shadow-sm transition">
+            <i data-lucide="wand-2" class="w-4 h-4"></i>
+            <span>توزيع تلقائي للمقررات</span>
+          </button>
+          <button id="dash-simulate-conflict" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-sm font-bold transition">
+            <i data-lucide="zap" class="w-4 h-4"></i>
+            <span>محاكاة تعارض للاختبار</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4" id="kpi-grid"></div>
+
+      <!-- Charts -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <h3 class="font-bold text-slate-800 mb-3 flex items-center gap-2">
+            <i data-lucide="bar-chart-3" class="w-5 h-5 text-blue-600"></i>
+            <span>توزيع المحاضرات حسب أيام الأسبوع</span>
+          </h3>
+          <div class="relative h-64">
+            <canvas id="chart-days"></canvas>
+          </div>
+        </div>
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <h3 class="font-bold text-slate-800 mb-3 flex items-center gap-2">
+            <i data-lucide="pie-chart" class="w-5 h-5 text-emerald-600"></i>
+            <span>نسبة إشغال القاعات والمعامل</span>
+          </h3>
+          <div class="relative h-64">
+            <canvas id="chart-rooms"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Unscheduled Courses & Live Conflicts -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-bold text-slate-800">مقررات بانتظار الجدولة</h3>
+            <span id="unscheduled-count" class="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">0</span>
+          </div>
+          <div id="dash-unscheduled-list" class="space-y-2 max-h-60 overflow-y-auto"></div>
+        </div>
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-bold text-slate-800">حالة التعارضات الحالية</h3>
+            <span id="dash-conflict-status" class="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">سليم</span>
+          </div>
+          <div id="dash-conflict-list" class="space-y-2 max-h-60 overflow-y-auto"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: TIMETABLE -->
+    <section id="view-timetable" class="view-section hidden space-y-6">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 no-print">
+        <div>
+          <h2 class="text-2xl font-extrabold text-slate-900">الجدول الدراسي الأسبوعي</h2>
+          <p class="text-sm text-slate-500 mt-1">إدارة المحاضرات الأسبوعية مع التحقق الفوري من تعارضات القاعات والأساتذة والدفعات</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="btn-open-add-session" class="admin-only inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold shadow-sm transition">
+            <i data-lucide="plus-circle" class="w-4 h-4"></i>
+            <span>إضافة محاضرة</span>
+          </button>
+          <button id="btn-auto-schedule" class="admin-only inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+            <span>توزيع تلقائي ذكي</span>
+          </button>
+          <button id="btn-print-timetable" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-sm font-bold transition">
+            <i data-lucide="printer" class="w-4 h-4"></i>
+            <span>طباعة</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Filters -->
+      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 no-print">
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">تصفية حسب القسم</label>
+          <select id="filter-department" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="all">جميع الأقسام</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">تصفية حسب الفصل الدراسي</label>
+          <select id="filter-semester" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="all">جميع الفصول الدراسية</option>
+            <option value="1">الفصل الأول</option>
+            <option value="2">الفصل الثاني</option>
+            <option value="3">الفصل الثالث</option>
+            <option value="4">الفصل الرابع</option>
+            <option value="5">الفصل الخامس</option>
+            <option value="6">الفصل السادس</option>
+            <option value="7">الفصل السابع</option>
+            <option value="8">الفصل الثامن</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">تصفية حسب القاعة</label>
+          <select id="filter-room" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="all">جميع القاعات</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">تصفية حسب الأستاذ</label>
+          <select id="filter-instructor" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="all">جميع الأساتذة</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Institution Print/Display Banner (Timetable) -->
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 text-center shadow-sm">
+        <p class="inst-name-display text-base font-extrabold text-blue-800">المؤسسة الأكاديمية</p>
+        <p id="timetable-dept-display" class="text-sm font-extrabold text-indigo-700 mt-0.5">جميع الأقسام</p>
+        <h3 class="platform-title-display text-lg font-extrabold text-slate-900 mt-0.5">منظومة إدارة الجداول الدراسية والامتحانات</h3>
+        <p class="text-xs text-slate-500 mt-0.5">الجدول الدراسي الأسبوعي للمحاضرات</p>
+      </div>
+      <!-- Weekly Grid -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="w-full min-w-[820px] border-collapse text-sm">
+          <thead>
+            <tr class="bg-slate-900 text-white">
+              <th class="p-3.5 text-right font-bold border-b border-slate-700 w-36">اليوم / الفترة</th>
+              <th class="p-3.5 text-center font-bold border-b border-slate-700">الفترة الأولى (09:00 - 11:00+)</th>
+              <th class="p-3.5 text-center font-bold border-b border-slate-700">الفترة الثانية (11:00 - 13:00+)</th>
+              <th class="p-3.5 text-center font-bold border-b border-slate-700">الفترة الثالثة (13:00 - 15:00+)</th>
+              <th class="p-3.5 text-center font-bold border-b border-slate-700">الفترة الرابعة (15:00 - 18:00)</th>
+            </tr>
+          </thead>
+          <tbody id="timetable-body" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- VIEW 3: EXAMS -->
+    <section id="view-exams" class="view-section hidden space-y-6">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 no-print">
+        <div>
+          <h2 class="text-2xl font-extrabold text-slate-900">جداول الامتحانات النهائية</h2>
+          <p class="text-sm text-slate-500 mt-1">توزيع الامتحانات بمدة ثابتة <span class="font-bold text-indigo-700">(ساعتان فقط لكل المواد)</span> مع منع تعارض امتحانين لنفس الدفعة في اليوم ذاته</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="btn-auto-exams" class="admin-only inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-bold shadow-sm transition">
+            <i data-lucide="wand-2" class="w-4 h-4"></i>
+            <span>توليد جدول الامتحانات تلقائياً</span>
+          </button>
+          <button type="button" onclick="window.print()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-sm font-bold shadow-sm transition">
+            <i data-lucide="printer" class="w-4 h-4"></i>
+            <span>طباعة</span>
+          </button>
+          <button id="btn-clear-exams" class="admin-only inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 text-sm font-bold transition">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+            <span>تفريغ الجدول</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Manual Add Exam Form -->
+      <div class="admin-only bg-white p-5 rounded-2xl border border-slate-200 shadow-sm no-print">
+        <h3 class="font-bold text-slate-800 mb-3">إضافة موعد امتحان يدوياً</h3>
+        <form id="form-add-exam" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">المقرر</label>
+            <select id="exam-course" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">التاريخ</label>
+            <input type="date" id="exam-date" value="2027-01-10" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" required />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">الفترة</label>
+            <select id="exam-slot" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+              <option value="صباحية (09:00 - 11:00)">صباحية (09:00 - 11:00)</option>
+              <option value="مسائية (12:00 - 14:00)">مسائية (12:00 - 14:00)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">القاعة</label>
+            <select id="exam-room" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">المراقب</label>
+            <select id="exam-proctor" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></select>
+          </div>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold transition">
+            إضافة الامتحان
+          </button>
+        </form>
+        <div id="exam-feedback" class="mt-3 hidden text-sm rounded-xl p-3"></div>
+      </div>
+
+      <!-- Exam Filters -->
+      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-2 gap-4 no-print">
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">تصفية الامتحانات حسب القسم (للعرض والطباعة)</label>
+          <select id="exam-filter-department" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="all">جميع الأقسام</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">تصفية الامتحانات حسب الفصل الدراسي</label>
+          <select id="exam-filter-semester" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="all">جميع الفصول الدراسية</option>
+            <option value="1">الفصل الأول</option><option value="2">الفصل الثاني</option>
+            <option value="3">الفصل الثالث</option><option value="4">الفصل الرابع</option>
+            <option value="5">الفصل الخامس</option><option value="6">الفصل السادس</option>
+            <option value="7">الفصل السابع</option><option value="8">الفصل الثامن</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Exam Table -->
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 text-center shadow-sm">
+        <p class="inst-name-display text-base font-extrabold text-blue-800">المؤسسة الأكاديمية</p>
+        <p id="exams-dept-display" class="text-sm font-extrabold text-indigo-700 mt-0.5">جميع الأقسام</p>
+        <h3 class="platform-title-display text-lg font-extrabold text-slate-900 mt-0.5">منظومة إدارة الجداول الدراسية والامتحانات</h3>
+        <p class="text-xs text-slate-500 mt-0.5">جدول الامتحانات النهائية — المدة: ساعتان فقط لجميع المقررات</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="w-full text-sm text-right">
+          <thead class="bg-slate-900 text-white">
+            <tr>
+              <th class="p-3.5">التاريخ</th>
+              <th class="p-3.5">الفترة (ساعتان)</th>
+              <th class="p-3.5">المقرر</th>
+              <th class="p-3.5">الفصل</th>
+              <th class="p-3.5">القاعة (السعة)</th>
+              <th class="p-3.5">المراقب</th>
+              <th class="p-3.5">الحالة</th>
+              <th class="p-3.5 no-print admin-only">إجراء</th>
+            </tr>
+          </thead>
+          <tbody id="exams-table-body" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- VIEW 4: MASTER DATA -->
+    <section id="view-master" class="view-section hidden space-y-6">
+      <div>
+        <h2 class="text-2xl font-extrabold text-slate-900">إدارة البيانات الأساسية</h2>
+        <p class="text-sm text-slate-500 mt-1">إضافة وتعديل القاعات الدراسية، أعضاء هيئة التدريس، والمقررات الدراسية</p>
+      </div>
+
+      <div class="flex gap-2 border-b border-slate-200 pb-2">
+        <button data-subtab="rooms" class="subtab-btn px-4 py-2 rounded-xl text-sm font-bold bg-blue-700 text-white">القاعات الدراسية</button>
+        <button data-subtab="instructors" class="subtab-btn px-4 py-2 rounded-xl text-sm font-bold bg-slate-200 text-slate-700">أعضاء هيئة التدريس</button>
+        <button data-subtab="courses" class="subtab-btn px-4 py-2 rounded-xl text-sm font-bold bg-slate-200 text-slate-700">المقررات الدراسية</button>
+        <button data-subtab="departments" class="subtab-btn px-4 py-2 rounded-xl text-sm font-bold bg-slate-200 text-slate-700">الأقسام العلمية</button>
+      </div>
+
+      <!-- Subtab: Rooms -->
+      <div id="subtab-rooms" class="subtab-panel space-y-4">
+        <form id="form-add-room" class="bg-white p-4 rounded-2xl border border-slate-200 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">اسم / رقم القاعة</label>
+            <input type="text" id="room-name" placeholder="مثال: مدرج B" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" required />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">السعة الاستيعابية</label>
+            <input type="number" id="room-capacity" min="10" max="500" value="60" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" required />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">النوع</label>
+            <select id="room-type" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+              <option value="نظرية">قاعة نظرية</option>
+              <option value="مدرج">مدرج كبير</option>
+              <option value="معمل">معمل حاسوب</option>
+            </select>
+          </div>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold">إضافة قاعة</button>
+        </form>
+        <div class="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+          <table class="w-full text-sm text-right">
+            <thead class="bg-slate-100 text-slate-700">
+              <tr><th class="p-3">القاعة</th><th class="p-3">النوع</th><th class="p-3">السعة</th><th class="p-3">إجراء</th></tr>
+            </thead>
+            <tbody id="rooms-table-body" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Subtab: Instructors -->
+      <div id="subtab-instructors" class="subtab-panel hidden space-y-4">
+        <form id="form-add-instructor" class="bg-white p-4 rounded-2xl border border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">اسم عضو هيئة التدريس</label>
+            <input type="text" id="inst-name" placeholder="د. أحمد..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" required />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">التخصص الدقيق</label>
+            <input type="text" id="inst-dept" placeholder="هندسة البرمجيات" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" required />
+          </div>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold">إضافة أستاذ</button>
+        </form>
+        <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <p class="text-sm font-bold text-blue-950">استيراد قائمة الأساتذة من ملف Excel أو Word</p>
+            <p class="text-xs text-slate-600 mt-0.5">يدعم ملفات <span dir="ltr">.xlsx, .xls, .csv, .docx</span> (عمودان: الاسم، التخصص — أو سطر لكل أستاذ في Word).</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <input type="file" id="import-instructors-file" accept=".xlsx,.xls,.csv,.docx" class="hidden" />
+            <button type="button" onclick="document.getElementById('import-instructors-file').click()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              <i data-lucide="file-up" class="w-4 h-4"></i> استيراد من ملف (Excel / Word)
+            </button>
+            <button type="button" onclick="downloadTemplateCSV('instructors')" class="px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold">
+              تنزيل نموذج جاهز
+            </button>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+          <table class="w-full text-sm text-right">
+            <thead class="bg-slate-100 text-slate-700">
+              <tr><th class="p-3">الاسم</th><th class="p-3">التخصص</th><th class="p-3">إجراء</th></tr>
+            </thead>
+            <tbody id="instructors-table-body" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Subtab: Courses -->
+      <div id="subtab-courses" class="subtab-panel hidden space-y-4">
+        <form id="form-add-course" class="bg-white p-4 rounded-2xl border border-slate-200 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-8 gap-3 items-end">
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">القسم</label>
+            <select id="course-dept" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" required></select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">رمز المقرر</label>
+            <input type="text" id="course-code" placeholder="CS301" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" required />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">اسم المقرر</label>
+            <input type="text" id="course-name" placeholder="قواعد البيانات" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" required />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">الفصل</label>
+            <select id="course-semester" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+              <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+              <option value="4">4</option><option value="5">5</option><option value="6">6</option>
+              <option value="7">7</option><option value="8">8</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">الأستاذ</label>
+            <select id="course-instructor" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">الطلبة / النوع</label>
+            <div class="flex gap-1">
+              <input type="number" id="course-students" value="40" min="5" max="300" class="w-1/2 rounded-xl border border-slate-300 px-2 py-2 text-sm" />
+              <select id="course-type" class="w-1/2 rounded-xl border border-slate-300 px-1 py-2 text-xs">
+                <option value="نظرية">نظري</option>
+                <option value="معمل">معمل</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">الساعات التدريسية</label>
+            <select id="course-hours" class="w-full rounded-xl border border-slate-300 px-2 py-2 text-sm font-bold text-blue-900">
+              <option value="2">ساعتان (2 ساعة)</option>
+              <option value="3">3 ساعات (عملي)</option>
+              <option value="1">ساعة واحدة (1)</option>
+              <option value="4">4 ساعات</option>
+            </select>
+          </div>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold">إضافة مقرر</button>
+        </form>
+        <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <p class="text-sm font-bold text-blue-950">استيراد المقررات الدراسية من ملف Excel أو Word</p>
+            <p class="text-xs text-slate-600 mt-0.5">يدعم ملفات <span dir="ltr">.xlsx, .xls, .csv, .docx</span> (الأعمدة: الرمز، اسم المقرر، الفصل 1-8، اسم الأستاذ، عدد الطلبة، النوع).</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <input type="file" id="import-courses-file" accept=".xlsx,.xls,.csv,.docx" class="hidden" />
+            <button type="button" onclick="document.getElementById('import-courses-file').click()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm">
+              <i data-lucide="file-up" class="w-4 h-4"></i> استيراد من ملف (Excel / Word)
+            </button>
+            <button type="button" onclick="downloadTemplateCSV('courses')" class="px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold">
+              تنزيل نموذج جاهز
+            </button>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+          <table class="w-full text-sm text-right">
+            <thead class="bg-slate-100 text-slate-700">
+              <tr><th class="p-3">الرمز</th><th class="p-3">المقرر</th><th class="p-3">القسم</th><th class="p-3">الفصل</th><th class="p-3">الأستاذ</th><th class="p-3">الطلبة</th><th class="p-3">النوع</th><th class="p-3">الساعات</th><th class="p-3">إجراء</th></tr>
+            </thead>
+            <tbody id="courses-table-body" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Subtab: Departments -->
+      <div id="subtab-departments" class="subtab-panel hidden space-y-4">
+        <form id="form-add-department" class="bg-white p-4 rounded-2xl border border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-bold text-slate-600 mb-1">اسم القسم العلمي</label>
+            <input type="text" id="dept-name-input" placeholder="مثال: هندسة الحاسوب" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" required />
+          </div>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold">إضافة قسم</button>
+        </form>
+        <div class="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+          <table class="w-full text-sm text-right">
+            <thead class="bg-slate-100 text-slate-700">
+              <tr><th class="p-3">اسم القسم</th><th class="p-3">عدد المقررات</th><th class="p-3">إجراء</th></tr>
+            </thead>
+            <tbody id="departments-table-body" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 5: CONFLICTS CENTER -->
+    <section id="view-conflicts" class="view-section hidden space-y-6">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 class="text-2xl font-extrabold text-slate-900">مركز كشف التعارضات والحلول</h2>
+          <p class="text-sm text-slate-500 mt-1">فحص شامل للقيود الصارمة (Hard Constraints) واقتراح قاعات وأوقات بديلة</p>
+        </div>
+        <button id="btn-resolve-all-conflicts" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition">
+          <i data-lucide="shield-check" class="w-4 h-4"></i>
+          <span>معالجة التعارضات تلقائياً</span>
+        </button>
+      </div>
+
+      <div id="conflicts-detail-list" class="space-y-4"></div>
+    </section>
+
+  </main>
+
+<!-- Modal: Change Admin Password -->
+  <div id="modal-change-pass" class="fixed inset-0 z-50 bg-slate-900/60 hidden items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+        <h3 class="text-lg font-extrabold text-slate-900">تغيير رمز مرور المدير</h3>
+        <button type="button" onclick="closeChangePassModal()" class="text-slate-400 hover:text-slate-700 font-bold text-lg">✕</button>
+      </div>
+      <form id="form-change-pass" class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">رمز المرور الحالي</label>
+          <input type="password" id="old-admin-pass" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" required />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">رمز المرور الجديد</label>
+          <input type="password" id="new-admin-pass" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" required />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">تأكيد رمز المرور الجديد</label>
+          <input type="password" id="confirm-admin-pass" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" required />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeChangePassModal()" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-sm font-bold">إلغاء</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold">حفظ الرمز الجديد</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+
+  <!-- Modal: Add Session -->
+  <div id="modal-session" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-40 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+        <h3 class="text-lg font-extrabold text-slate-900">إضافة محاضرة إلى الجدول</h3>
+        <button id="btn-close-modal" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form id="form-add-session" class="space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">المقرر الدراسي</label>
+          <select id="sess-course" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></select>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">اليوم</label>
+            <select id="sess-day" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">وقت البداية</label>
+            <select id="sess-start" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">المدة (ساعات)</label>
+            <select id="sess-duration" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-blue-900">
+              <option value="2">ساعتان (2 ساعة)</option>
+              <option value="3">3 ساعات (عملي)</option>
+              <option value="1">ساعة واحدة (1)</option>
+              <option value="4">4 ساعات</option>
+            </select>
+          </div>
+        </div>
+        <div id="sess-computed-time" class="text-xs font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-2"></div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">القاعة الدراسية</label>
+          <select id="sess-room" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"></select>
+        </div>
+
+        <!-- Live Conflict Preview Box -->
+        <div id="sess-conflict-preview" class="rounded-xl p-3 text-sm hidden"></div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="btn-cancel-modal" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold">إلغاء</button>
+          <button type="submit" id="btn-save-session" class="px-5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-bold">حفظ في الجدول</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const DAYS = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس'];
+    const SLOTS = ['09:00 - 11:00', '11:00 - 13:00', '13:00 - 15:00', '15:00 - 18:00'];
+    const START_HOURS = [9, 10, 11, 12, 13, 14, 15, 16];
+    const AUTO_START_HOURS = [9, 11, 13, 15, 10, 12, 14, 16];
+    function formatHour(h) { return String(h).padStart(2, '0') + ':00'; }
+    function formatSlotRange(startHour, duration) { return `${formatHour(startHour)} - ${formatHour(startHour + duration)}`; }
+    function getSessionInterval(s) {
+      if (typeof s.startHour === 'number' && typeof s.duration === 'number') {
+        return { start: s.startHour, end: s.startHour + s.duration, duration: s.duration, slot: formatSlotRange(s.startHour, s.duration) };
+      }
+      const m = String(s.slot || '').match(/(\d{1,2}):00\s*-\s*(\d{1,2}):00/);
+      if (m) {
+        const st = parseInt(m[1], 10);
+        const en = parseInt(m[2], 10);
+        return { start: st, end: en, duration: Math.max(1, en - st), slot: formatSlotRange(st, Math.max(1, en - st)) };
+      }
+      return { start: 9, end: 11, duration: 2, slot: '09:00 - 11:00' };
+    }
+    function getCourseHours(course) {
+      if (!course) return 2;
+      return Number(course.hours) || (course.type === 'معمل' ? 3 : 2);
+    }
+
+    const DEFAULT_DATA = {
+      institution: {
+        name: 'المؤسسة الأكاديمية',
+        platformTitle: 'منظومة إدارة الجداول الدراسية والامتحانات',
+        subtitle: 'كشف التعارضات وتوزيع القاعات'
+      },
+      departments: ['علوم الحاسوب', 'هندسة البرمجيات', 'نظم المعلومات', 'الشبكات والأمن السيبراني', 'الذكاء الاصطناعي'],
+      rooms: [
+        { id: 'r1', name: 'مدرج الشهداء (A1)', capacity: 120, type: 'مدرج' },
+        { id: 'r2', name: 'قاعة 101', capacity: 55, type: 'نظرية' },
+        { id: 'r3', name: 'قاعة 102', capacity: 45, type: 'نظرية' },
+        { id: 'r4', name: 'معمل الحاسوب 1', capacity: 35, type: 'معمل' },
+        { id: 'r5', name: 'معمل الشبكات 2', capacity: 30, type: 'معمل' }
+      ],
+      instructors: [
+        { id: 'i1', name: 'د. فرج اليعقوبي', dept: 'هندسة البرمجيات والنظم' },
+        { id: 'i2', name: 'د. سالم المبروك', dept: 'قواعد البيانات' },
+        { id: 'i3', name: 'أ. نجاة الفيتوري', dept: 'الخوارزميات والبرمجة' },
+        { id: 'i4', name: 'د. طارق الغرياني', dept: 'الشبكات والأمن السيبراني' },
+        { id: 'i5', name: 'أ. مروة بن علي', dept: 'الذكاء الاصطناعي' }
+      ],
+      courses: [
+        { id: 'c1', code: 'CS101', name: 'مقدمة في البرمجة', department: 'علوم الحاسوب', semester: 1, instructorId: 'i3', students: 85, type: 'نظرية', hours: 2 },
+        { id: 'c2', code: 'CS102', name: 'تراكيب البيانات', department: 'علوم الحاسوب', semester: 2, instructorId: 'i3', students: 42, type: 'نظرية', hours: 2 },
+        { id: 'c3', code: 'CS201', name: 'قواعد البيانات', department: 'علوم الحاسوب', semester: 3, instructorId: 'i2', students: 50, type: 'نظرية', hours: 2 },
+        { id: 'c4', code: 'CS204', name: 'تطبيقات قواعد البيانات', department: 'علوم الحاسوب', semester: 3, instructorId: 'i2', students: 30, type: 'معمل', hours: 3 },
+        { id: 'c5', code: 'SE301', name: 'هندسة البرمجيات', department: 'هندسة البرمجيات', semester: 4, instructorId: 'i1', students: 48, type: 'نظرية', hours: 2 },
+        { id: 'c6', code: 'NW305', name: 'شبكات الحاسوب', department: 'الشبكات والأمن السيبراني', semester: 5, instructorId: 'i4', students: 28, type: 'معمل', hours: 3 },
+        { id: 'c7', code: 'AI401', name: 'الذكاء الاصطناعي', department: 'الذكاء الاصطناعي', semester: 6, instructorId: 'i5', students: 40, type: 'نظرية', hours: 2 },
+        { id: 'c8', code: 'SE402', name: 'إدارة مشاريع التخرج', department: 'هندسة البرمجيات', semester: 6, instructorId: 'i1', students: 35, type: 'نظرية', hours: 2 }
+      ],
+      sessions: [
+        { id: 's1', courseId: 'c1', day: 'السبت', startHour: 9, duration: 2, slot: '09:00 - 11:00', roomId: 'r1' },
+        { id: 's2', courseId: 'c3', day: 'السبت', startHour: 11, duration: 2, slot: '11:00 - 13:00', roomId: 'r2' },
+        { id: 's3', courseId: 'c4', day: 'الأحد', startHour: 9, duration: 3, slot: '09:00 - 12:00', roomId: 'r4' },
+        { id: 's4', courseId: 'c5', day: 'الاثنين', startHour: 11, duration: 2, slot: '11:00 - 13:00', roomId: 'r2' },
+        { id: 's5', courseId: 'c6', day: 'الثلاثاء', startHour: 13, duration: 3, slot: '13:00 - 16:00', roomId: 'r5' },
+        { id: 's6', courseId: 'c7', day: 'الأربعاء', startHour: 15, duration: 2, slot: '15:00 - 17:00', roomId: 'r3' }
+      ],
+      exams: [
+        { id: 'e1', courseId: 'c1', date: '2027-01-10', slot: 'صباحية (09:00 - 11:00)', roomId: 'r1', proctorId: 'i3' },
+        { id: 'e2', courseId: 'c3', date: '2027-01-11', slot: 'صباحية (09:00 - 11:00)', roomId: 'r2', proctorId: 'i2' },
+        { id: 'e3', courseId: 'c5', date: '2027-01-12', slot: 'مسائية (12:00 - 14:00)', roomId: 'r2', proctorId: 'i1' }
+      ]
+    };
+
+    let state = loadState();
+    let daysChart = null;
+    let roomsChart = null;
+    let currentUserRole = sessionStorage.getItem('uni_user_role') || '';
+
+    function loadState() {
+      try {
+        const saved = localStorage.getItem('uni_timetable_state_v1');
+        if (saved) { const parsed = JSON.parse(saved); if (!parsed.departments) parsed.departments = [...DEFAULT_DATA.departments]; if (!parsed.institution) parsed.institution = { ...DEFAULT_DATA.institution }; return parsed; }
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(DEFAULT_DATA));
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem('uni_timetable_state_v1', JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    function showToast(msg, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colors = type === 'error' ? 'bg-red-600 text-white' : type === 'warning' ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white';
+      el.className = `px-4 py-3 rounded-xl shadow-lg text-sm font-bold flex items-center gap-2 ${colors}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => el.remove(), 3500);
+    }
+
+    function getCourse(id) { return state.courses.find(c => c.id === id); }
+    function getRoom(id) { return state.rooms.find(r => r.id === id); }
+    function getInstructor(id) { return state.instructors.find(i => i.id === id); }
+
+    // Conflict Engine
+    function checkSessionConflicts(candidate, ignoreSessionId = null) {
+      const conflicts = [];
+      const course = getCourse(candidate.courseId);
+      const room = getRoom(candidate.roomId);
+      if (!course || !room) return conflicts;
+
+      // 0. Time window check (09:00 - 18:00)
+      const _cInt = getSessionInterval(candidate);
+      if (_cInt.start < 9 || _cInt.end > 18) {
+        conflicts.push({
+          type: 'خارج ساعات الدوام',
+          severity: 'high',
+          message: `موعد المحاضرة (${_cInt.slot}) يتجاوز ساعات الدوام المعتمدة (09:00 - 18:00).`
+        });
+      }
+
+      // 1. Capacity check
+      if (course.students > room.capacity) {
+        conflicts.push({
+          type: 'تعارض السعة الاستيعابية',
+          severity: 'high',
+          message: `عدد طلبة ${course.name} (${course.students}) يتجاوز سعة ${room.name} (${room.capacity}).`
+        });
+      }
+
+      // 2. Room type check
+      if (course.type === 'معمل' && room.type !== 'معمل') {
+        conflicts.push({
+          type: 'عدم توافق نوع القاعة',
+          severity: 'medium',
+          message: `المقرر ${course.name} عملي ويتطلب معملاً، بينما ${room.name} (${room.type}).`
+        });
+      }
+
+      const candInt = getSessionInterval(candidate);
+      for (const s of state.sessions) {
+        if (s.id === ignoreSessionId) continue;
+        const sInt = getSessionInterval(s);
+        const overlaps = s.day === candidate.day && (candInt.start < sInt.end && sInt.start < candInt.end);
+        if (overlaps) {
+          const otherCourse = getCourse(s.courseId);
+          if (!otherCourse) continue;
+          if (s.roomId === candidate.roomId) {
+            conflicts.push({
+              type: 'تعارض قاعة دراسية',
+              severity: 'high',
+              message: `القاعة ${room.name} محجوزة لمقرر ${otherCourse.name} في نفس التوقيت.`
+            });
+          }
+          if (otherCourse.instructorId === course.instructorId) {
+            const inst = getInstructor(course.instructorId);
+            conflicts.push({
+              type: 'تعارض أستاذ المادة',
+              severity: 'high',
+              message: `${inst ? inst.name : 'الأستاذ'} لديه محاضرة أخرى (${otherCourse.name}) في نفس التوقيت.`
+            });
+          }
+          if (otherCourse.semester === course.semester && (otherCourse.department || 'عام') === (course.department || 'عام')) {
+            conflicts.push({
+              type: 'تعارض دفعة / فصل دراسي',
+              severity: 'high',
+              message: `طلبة الفصل ${course.semester} لديهم محاضرة (${otherCourse.name}) في نفس التوقيت.`
+            });
+          }
+        }
+      }
+      return conflicts;
+    }
+
+    function getAllScheduleConflicts() {
+      const report = [];
+      for (const s of state.sessions) {
+        const list = checkSessionConflicts(s, s.id);
+        if (list.length > 0) {
+          report.push({ session: s, course: getCourse(s.courseId), room: getRoom(s.roomId), conflicts: list });
+        }
+      }
+      return report;
+    }
+
+    function findAlternativeSlotForCourse(courseId, ignoreSessionId = null) {
+      const course = getCourse(courseId);
+      if (!course) return null;
+      const duration = getCourseHours(course);
+      for (const day of DAYS) {
+        for (const startHour of AUTO_START_HOURS) {
+          if (startHour + duration > 18) continue;
+          const slot = formatSlotRange(startHour, duration);
+          for (const room of state.rooms) {
+            const cand = { courseId, day, startHour, duration, slot, roomId: room.id };
+            if (checkSessionConflicts(cand, ignoreSessionId).length === 0) {
+              return cand;
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    // Navigation
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const view = btn.dataset.view;
+        document.querySelectorAll('.nav-btn').forEach(b => {
+          b.classList.remove('tab-active');
+          b.classList.add('text-slate-300');
+        });
+        btn.classList.add('tab-active');
+        btn.classList.remove('text-slate-300');
+        document.querySelectorAll('.view-section').forEach(sec => sec.classList.add('hidden'));
+        document.getElementById(`view-${view}`).classList.remove('hidden');
+        try { renderAll(); } catch (e) { console.error(e); }
+
+      });
+    });
+
+    // Subtabs
+    document.querySelectorAll('.subtab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.subtab;
+        document.querySelectorAll('.subtab-btn').forEach(b => {
+          b.className = 'subtab-btn px-4 py-2 rounded-xl text-sm font-bold bg-slate-200 text-slate-700';
+        });
+        btn.className = 'subtab-btn px-4 py-2 rounded-xl text-sm font-bold bg-blue-700 text-white';
+        document.querySelectorAll('.subtab-panel').forEach(p => p.classList.add('hidden'));
+        document.getElementById(`subtab-${target}`).classList.remove('hidden');
+      });
+    });
+
+    // Render Dashboard
+    function renderDashboard() {
+      const conflictsReport = getAllScheduleConflicts();
+      const totalConflicts = conflictsReport.reduce((acc, r) => acc + r.conflicts.length, 0);
+
+      const badge = document.getElementById('nav-conflict-badge');
+      if (totalConflicts > 0) {
+        badge.textContent = totalConflicts;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+
+      const kpis = [
+        { label: 'إجمالي المقررات', val: state.courses.length, sub: `${state.sessions.length} مجدولة حالياً`, icon: 'book-open', bg: 'bg-blue-50 text-blue-700' },
+        { label: 'القاعات والمعامل', val: state.rooms.length, sub: `سعة قصوى ${Math.max(...state.rooms.map(r => r.capacity), 0)} طالب`, icon: 'building-2', bg: 'bg-emerald-50 text-emerald-700' },
+        { label: 'أعضاء هيئة التدريس', val: state.instructors.length, sub: `${state.exams.length} امتحان مجدول`, icon: 'users', bg: 'bg-indigo-50 text-indigo-700' },
+        { label: 'التعارضات المكتشفة', val: totalConflicts, sub: totalConflicts === 0 ? 'الجدول خالٍ من التعارضات' : 'يتطلب معالجة فورية', icon: 'alert-octagon', bg: totalConflicts > 0 ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-700' }
+      ];
+
+      document.getElementById('kpi-grid').innerHTML = kpis.map(k => `
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+          <div>
+            <p class="text-xs font-bold text-slate-500">${k.label}</p>
+            <p class="text-3xl font-extrabold text-slate-900 mt-1">${k.val}</p>
+            <p class="text-xs text-slate-500 mt-1">${k.sub}</p>
+          </div>
+          <div class="w-12 h-12 rounded-2xl ${k.bg} flex items-center justify-center">
+            <i data-lucide="${k.icon}" class="w-6 h-6"></i>
+          </div>
+        </div>
+      `).join('');
+
+      // Unscheduled courses
+      const scheduledIds = new Set(state.sessions.map(s => s.courseId));
+      const unscheduled = state.courses.filter(c => !scheduledIds.has(c.id));
+      document.getElementById('unscheduled-count').textContent = unscheduled.length;
+      document.getElementById('dash-unscheduled-list').innerHTML = unscheduled.length === 0
+        ? '<p class="text-sm text-emerald-700 bg-emerald-50 p-3 rounded-xl font-semibold">جميع المقررات مجدولة بالكامل.</p>'
+        : unscheduled.map(c => {
+            const inst = getInstructor(c.instructorId);
+            return `<div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm">
+              <div>
+                <span class="font-bold text-slate-800">${c.code} - ${c.name}</span>
+                <p class="text-xs text-slate-500">الفصل ${c.semester} | ${inst ? inst.name : ''} | ${c.students} طالب (${c.type})</p>
+              </div>
+              <span class="text-xs font-bold px-2 py-1 rounded-lg bg-amber-100 text-amber-800">غير مجدول</span>
+            </div>`;
+          }).join('');
+
+      // Conflict list on dashboard
+      const statusEl = document.getElementById('dash-conflict-status');
+      if (totalConflicts === 0) {
+        statusEl.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800';
+        statusEl.textContent = 'سليم (0 تعارضات)';
+        document.getElementById('dash-conflict-list').innerHTML = '<p class="text-sm text-emerald-700 bg-emerald-50 p-3 rounded-xl font-semibold">لا توجد أي تعارضات في القاعات أو الأساتذة أو الدفعات.</p>';
+      } else {
+        statusEl.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-red-100 text-red-800';
+        statusEl.textContent = `${totalConflicts} تعارض`;
+        document.getElementById('dash-conflict-list').innerHTML = conflictsReport.map(r => `
+          <div class="p-3 rounded-xl bg-red-50 border border-red-200 text-sm">
+            <p class="font-bold text-red-900">${r.course ? r.course.name : ''} (${r.session.day} ${r.session.slot})</p>
+            <ul class="list-disc list-inside text-xs text-red-700 mt-1">
+              ${r.conflicts.map(c => `<li>${c.type}: ${c.message}</li>`).join('')}
+            </ul>
+          </div>
+        `).join('');
+      }
+
+      renderCharts();
+    }
+
+    function renderCharts() {
+      const dayCounts = DAYS.map(d => state.sessions.filter(s => s.day === d).length);
+      if (window.Chart) {
+      const ctxDays = document.getElementById('chart-days').getContext('2d');
+      if (daysChart) daysChart.destroy();
+      daysChart = new Chart(ctxDays, {
+        type: 'bar',
+        data: {
+          labels: DAYS,
+          datasets: [{ label: 'عدد المحاضرات', data: dayCounts, backgroundColor: '#1d4ed8', borderRadius: 8 }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+        }
+      });
+
+      const roomLabels = state.rooms.map(r => r.name);
+      const roomCounts = state.rooms.map(r => state.sessions.filter(s => s.roomId === r.id).length);
+      const ctxRooms = document.getElementById('chart-rooms').getContext('2d');
+      if (roomsChart) roomsChart.destroy();
+      roomsChart = new Chart(ctxRooms, {
+        type: 'doughnut',
+        data: {
+          labels: roomLabels,
+          datasets: [{ data: roomCounts, backgroundColor: ['#1e3a8a', '#059669', '#d97706', '#7c3aed', '#0284c7', '#db2777'] }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { font: { family: 'Cairo' } } } }
+        }
+      });
+      }
+    }
+
+    // Render Timetable
+    function formatDeptBanner(filterVal) {
+      const defDept = state.institution && state.institution.department ? state.institution.department.trim() : '';
+      if (filterVal && filterVal !== 'all') return filterVal.startsWith('قسم') ? filterVal : `قسم ${filterVal}`;
+      if (defDept) return defDept.startsWith('قسم') ? defDept : `قسم ${defDept}`;
+      return 'جميع الأقسام';
+    }
+
+    function renderTimetable() {
+      const fDept = document.getElementById('filter-department') ? document.getElementById('filter-department').value : 'all';
+      const ttDeptEl = document.getElementById('timetable-dept-display');
+      if (ttDeptEl) ttDeptEl.textContent = formatDeptBanner(fDept);
+      const fSem = document.getElementById('filter-semester').value;
+      const fRoom = document.getElementById('filter-room').value;
+      const fInst = document.getElementById('filter-instructor').value;
+
+      const tbody = document.getElementById('timetable-body');
+      const PERIOD_BOUNDS = [[9, 11], [11, 13], [13, 15], [15, 19]];
+      tbody.innerHTML = DAYS.map(day => {
+        const cells = PERIOD_BOUNDS.map(([pStart, pEnd]) => {
+          const matching = state.sessions.filter(s => {
+            const sInt = getSessionInterval(s);
+            if (s.day !== day || sInt.start < pStart || sInt.start >= pEnd) return false;
+            const c = getCourse(s.courseId);
+            if (!c) return false;
+            if (fDept !== 'all' && (c.department || 'عام') !== fDept) return false;
+            if (fSem !== 'all' && String(c.semester) !== fSem) return false;
+            if (fRoom !== 'all' && s.roomId !== fRoom) return false;
+            if (fInst !== 'all' && c.instructorId !== fInst) return false;
+            return true;
+          });
+
+          const cards = matching.map(s => {
+            const c = getCourse(s.courseId);
+            const r = getRoom(s.roomId);
+            const inst = getInstructor(c.instructorId);
+            const sInt = getSessionInterval(s);
+            const conflicts = checkSessionConflicts(s, s.id);
+            const hasConflict = conflicts.length > 0;
+            const durLabel = sInt.duration === 2 ? 'ساعتان' : (sInt.duration === 1 ? 'ساعة' : `${sInt.duration} ساعات`);
+            const durBadgeCls = sInt.duration >= 3 ? 'bg-purple-100 text-purple-800 border-purple-200' : 'bg-indigo-100 text-indigo-800 border-indigo-200';
+            return `
+              <div class="p-2.5 rounded-xl border text-right mb-1.5 last:mb-0 transition ${hasConflict ? 'bg-red-50 border-red-400 conflict-pulse' : (sInt.duration >= 3 ? 'bg-purple-50/60 border-purple-200' : 'bg-blue-50/70 border-blue-200')}">
+                <div class="flex items-start justify-between gap-1">
+                  <span class="font-bold text-xs ${hasConflict ? 'text-red-900' : 'text-blue-950'}">${c.code} - ${c.name}</span>
+                  ${currentUserRole === 'admin' ? `<button onclick="deleteSession('${s.id}')" title="حذف" class="no-print admin-only text-slate-400 hover:text-red-600 text-xs font-bold">✕</button>` : ''}
+                </div>
+                <div class="mt-1 flex items-center gap-1 flex-wrap">
+                  <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${durBadgeCls}" dir="ltr">${sInt.slot}</span>
+                  <span class="text-[10px] font-bold text-slate-600">(${durLabel})</span>
+                </div>
+                <p class="text-[11px] text-slate-600 mt-1">${inst ? inst.name : ''}</p>
+                <div class="flex items-center justify-between mt-1.5 text-[11px]">
+                  <span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-semibold">${r ? r.name : ''}</span>
+                  <span class="text-slate-500">ف${c.semester}</span>
+                </div>
+                ${hasConflict ? `<p class="text-[10px] text-red-700 font-bold mt-1">⚠ ${conflicts[0].type}</p>` : ''}
+              </div>
+            `;
+          }).join('');
+
+          return `<td class="p-2 align-top border-r border-slate-200 min-h-[90px] bg-white">${cards || '<span class="text-xs text-slate-300 block text-center py-4">—</span>'}</td>`;
+        }).join('');
+
+        return `<tr><td class="p-3.5 font-extrabold text-slate-800 bg-slate-50 border-r border-slate-200">${day}</td>${cells}</tr>`;
+      }).join('');
+    }
+
+    window.deleteSession = function(id) {
+      if (currentUserRole !== 'admin') { showToast('هذا الإجراء متاح لمدير النظام فقط', 'error'); return; }
+      state.sessions = state.sessions.filter(s => s.id !== id);
+      saveState();
+      renderAll();
+      showToast('تمت إزالة المحاضرة من الجدول');
+    };
+
+    // Auto Schedule Algorithm
+    function runAutoSchedule() {
+      const scheduledIds = new Set(state.sessions.map(s => s.courseId));
+      const pending = state.courses.filter(c => !scheduledIds.has(c.id));
+      if (pending.length === 0) {
+        showToast('جميع المقررات مجدولة بالفعل!', 'warning');
+        return;
+      }
+      let added = 0;
+      for (const course of pending) {
+        const slot = findAlternativeSlotForCourse(course.id);
+        if (slot) {
+          state.sessions.push({ id: 's_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), ...slot });
+          added++;
+        }
+      }
+      saveState();
+      renderAll();
+      if (added > 0) {
+        showToast(`تم توزيع ${added} مقرر(ات) بنجاح بدون أي تعارضات!`);
+      } else {
+        showToast('تعذر إيجاد فترات خالية لبعض المقررات، يرجى إضافة قاعات.', 'error');
+      }
+    }
+
+    // Populate Dropdowns
+    function populateSelects() {
+      const allDepts = [...new Set([...(state.departments || []), ...state.courses.map(c => c.department).filter(Boolean)])];
+      const fDept = document.getElementById('filter-department');
+      if (fDept) {
+        const curDept = fDept.value;
+        fDept.innerHTML = '<option value="all">جميع الأقسام</option>' + allDepts.map(d => `<option value="${d}">${d}</option>`).join('');
+        fDept.value = allDepts.includes(curDept) ? curDept : 'all';
+      }
+      const efDept = document.getElementById('exam-filter-department');
+      if (efDept) {
+        const curEDept = efDept.value;
+        efDept.innerHTML = '<option value="all">جميع الأقسام</option>' + allDepts.map(d => `<option value="${d}">${d}</option>`).join('');
+        efDept.value = allDepts.includes(curEDept) ? curEDept : 'all';
+      }
+      const cDept = document.getElementById('course-dept');
+      if (cDept) {
+        const curCDept = cDept.value;
+        cDept.innerHTML = (state.departments || allDepts).map(d => `<option value="${d}">${d}</option>`).join('');
+        if (curCDept && (state.departments || allDepts).includes(curCDept)) cDept.value = curCDept;
+      }
+
+      const fRoom = document.getElementById('filter-room');
+      const curRoom = fRoom.value;
+      fRoom.innerHTML = '<option value="all">جميع القاعات</option>' + state.rooms.map(r => `<option value="${r.id}">${r.name}</option>`).join('');
+      fRoom.value = curRoom || 'all';
+
+      const fInst = document.getElementById('filter-instructor');
+      const curInst = fInst.value;
+      fInst.innerHTML = '<option value="all">جميع الأساتذة</option>' + state.instructors.map(i => `<option value="${i.id}">${i.name}</option>`).join('');
+      fInst.value = curInst || 'all';
+
+      document.getElementById('sess-course').innerHTML = state.courses.map(c => `<option value="${c.id}">${c.code} - ${c.name} (ف${c.semester} | ${getCourseHours(c)} ساعات | ${c.type})</option>`).join('');
+      document.getElementById('sess-day').innerHTML = DAYS.map(d => `<option value="${d}">${d}</option>`).join('');
+      document.getElementById('sess-start').innerHTML = START_HOURS.map(h => `<option value="${h}">${formatHour(h)}</option>`).join('');
+      document.getElementById('sess-room').innerHTML = state.rooms.map(r => `<option value="${r.id}">${r.name} (سعة ${r.capacity} - ${r.type})</option>`).join('');
+
+      document.getElementById('exam-course').innerHTML = state.courses.map(c => `<option value="${c.id}">${c.code} - ${c.name} (ف${c.semester})</option>`).join('');
+      document.getElementById('exam-room').innerHTML = state.rooms.map(r => `<option value="${r.id}">${r.name} (${r.capacity})</option>`).join('');
+      document.getElementById('exam-proctor').innerHTML = state.instructors.map(i => `<option value="${i.id}">${i.name}</option>`).join('');
+      document.getElementById('course-instructor').innerHTML = state.instructors.map(i => `<option value="${i.id}">${i.name}</option>`).join('');
+    }
+
+    // Modal Live Conflict Check
+    function syncSessionDurationWithCourse() {
+      const c = getCourse(document.getElementById('sess-course').value);
+      if (c) document.getElementById('sess-duration').value = String(getCourseHours(c));
+    }
+
+    function updateModalConflictPreview() {
+      const startHour = parseInt(document.getElementById('sess-start').value, 10) || 9;
+      const duration = parseInt(document.getElementById('sess-duration').value, 10) || 2;
+      const slot = formatSlotRange(startHour, duration);
+      const compEl = document.getElementById('sess-computed-time');
+      if (compEl) compEl.textContent = `التوقيت المحسوب: ${slot} (${duration} ساعات)`;
+
+      const cand = {
+        courseId: document.getElementById('sess-course').value,
+        day: document.getElementById('sess-day').value,
+        startHour,
+        duration,
+        slot,
+        roomId: document.getElementById('sess-room').value
+      };
+      const conflicts = checkSessionConflicts(cand);
+      const box = document.getElementById('sess-conflict-preview');
+      box.classList.remove('hidden');
+      if (conflicts.length === 0) {
+        box.className = 'rounded-xl p-3 text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200';
+        box.innerHTML = '✓ لا توجد تعارضات: التوقيت والقاعة مناسبان تماماً.';
+      } else {
+        const alt = findAlternativeSlotForCourse(cand.courseId);
+        const altRoom = alt ? getRoom(alt.roomId) : null;
+        box.className = 'rounded-xl p-3 text-xs bg-red-50 text-red-800 border border-red-200 space-y-1';
+        box.innerHTML = `<p class="font-bold">⚠ تم اكتشاف ${conflicts.length} تعارض:</p>` +
+          conflicts.map(c => `<p>• ${c.type}: ${c.message}</p>`).join('') +
+          (alt ? `<p class="text-blue-800 font-bold pt-1">💡 بديل مقترح خالٍ من التعارض: ${alt.day} (${alt.slot}) في ${altRoom ? altRoom.name : ''}</p>` : '');
+      }
+    }
+
+    document.getElementById('sess-course').addEventListener('change', () => {
+      syncSessionDurationWithCourse();
+      updateModalConflictPreview();
+    });
+    ['sess-day', 'sess-start', 'sess-duration', 'sess-room'].forEach(id => {
+      document.getElementById(id).addEventListener('change', updateModalConflictPreview);
+    });
+
+    document.getElementById('btn-open-add-session').addEventListener('click', () => {
+      document.getElementById('modal-session').classList.remove('hidden');
+      document.getElementById('modal-session').classList.add('flex');
+      syncSessionDurationWithCourse();
+      updateModalConflictPreview();
+    });
+    const closeModal = () => {
+      document.getElementById('modal-session').classList.add('hidden');
+      document.getElementById('modal-session').classList.remove('flex');
+    };
+    document.getElementById('btn-close-modal').addEventListener('click', closeModal);
+    document.getElementById('btn-cancel-modal').addEventListener('click', closeModal);
+
+    document.getElementById('form-add-session').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const startHour = parseInt(document.getElementById('sess-start').value, 10) || 9;
+      const duration = parseInt(document.getElementById('sess-duration').value, 10) || 2;
+      const cand = {
+        courseId: document.getElementById('sess-course').value,
+        day: document.getElementById('sess-day').value,
+        startHour,
+        duration,
+        slot: formatSlotRange(startHour, duration),
+        roomId: document.getElementById('sess-room').value
+      };
+      const conflicts = checkSessionConflicts(cand);
+      state.sessions.push({ id: 's_' + Date.now(), ...cand });
+      saveState();
+      closeModal();
+      renderAll();
+      if (conflicts.length > 0) {
+        showToast('تمت الإضافة مع وجود تعارض مسجل في مركز التعارضات', 'warning');
+      } else {
+        showToast('تمت إضافة المحاضرة بنجاح بدون تعارضات');
+      }
+    });
+
+    // Exams
+    function checkExamConflicts(cand) {
+      const conflicts = [];
+      const course = getCourse(cand.courseId);
+      const room = getRoom(cand.roomId);
+      if (course && room && course.students > room.capacity) {
+        conflicts.push(`سعة القاعة (${room.capacity}) أقل من عدد الطلبة (${course.students})`);
+      }
+      for (const ex of state.exams) {
+        if (ex.courseId === cand.courseId) conflicts.push('هذا المقرر مضاف بالفعل في جدول الامتحانات');
+        const exCourse = getCourse(ex.courseId);
+        if (ex.date === cand.date) {
+          if (exCourse && course && exCourse.semester === course.semester && (exCourse.department || 'عام') === (course.department || 'عام')) {
+            conflicts.push(`تعارض دفعة: طلبة الفصل ${course.semester} لديهم امتحان آخر (${exCourse.name}) في نفس اليوم`);
+          }
+          if (ex.slot === cand.slot && ex.roomId === cand.roomId) {
+            conflicts.push('القاعة محجوزة لامتحان آخر في نفس التاريخ والفترة');
+          }
+          if (ex.slot === cand.slot && ex.proctorId === cand.proctorId) {
+            conflicts.push('المراقب مكلف بمراقبة امتحان آخر في نفس الفترة');
+          }
+        }
+      }
+      return conflicts;
+    }
+
+    document.getElementById('form-add-exam').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const cand = {
+        courseId: document.getElementById('exam-course').value,
+        date: document.getElementById('exam-date').value,
+        slot: document.getElementById('exam-slot').value,
+        roomId: document.getElementById('exam-room').value,
+        proctorId: document.getElementById('exam-proctor').value
+      };
+      const errs = checkExamConflicts(cand);
+      const fb = document.getElementById('exam-feedback');
+      fb.classList.remove('hidden');
+      if (errs.length > 0) {
+        fb.className = 'mt-3 text-sm rounded-xl p-3 bg-red-50 text-red-800 border border-red-200 font-semibold';
+        fb.innerHTML = 'تعذر الحفظ بسبب التعارضات التالية: ' + errs.join(' | ');
+        return;
+      }
+      fb.classList.add('hidden');
+      state.exams.push({ id: 'e_' + Date.now(), ...cand });
+      saveState();
+      renderAll();
+      showToast('تمت إضافة الامتحان بنجاح');
+    });
+
+    document.getElementById('btn-auto-exams').addEventListener('click', () => {
+      const scheduled = new Set(state.exams.map(e => e.courseId));
+      const pending = state.courses.filter(c => !scheduled.has(c.id));
+      if (pending.length === 0) { showToast('جميع المقررات لها مواعيد امتحانات بالفعل', 'warning'); return; }
+      const baseDate = new Date('2027-01-10');
+      let added = 0;
+      for (const course of pending) {
+        let placed = false;
+        for (let offset = 0; offset < 20 && !placed; offset++) {
+          const d = new Date(baseDate);
+          d.setDate(baseDate.getDate() + offset);
+          if (d.getDay() === 5) continue; // skip Friday
+          const dateStr = d.toISOString().split('T')[0];
+          for (const slot of ['صباحية (09:00 - 11:00)', 'مسائية (12:00 - 14:00)']) {
+            for (const room of state.rooms) {
+              for (const inst of state.instructors) {
+                const cand = { courseId: course.id, date: dateStr, slot, roomId: room.id, proctorId: inst.id };
+                if (checkExamConflicts(cand).length === 0) {
+                  state.exams.push({ id: 'e_' + Date.now() + '_' + added, ...cand });
+                  added++;
+                  placed = true;
+                  break;
+                }
+              }
+              if (placed) break;
+            }
+            if (placed) break;
+          }
+        }
+      }
+      saveState();
+      renderAll();
+      showToast(`تم توليد ${added} موعد امتحان بدون تعارضات`);
+    });
+
+    document.getElementById('btn-clear-exams').addEventListener('click', () => {
+      state.exams = [];
+      saveState();
+      renderAll();
+      showToast('تم تفريغ جدول الامتحانات', 'warning');
+    });
+
+    function renderExams() {
+      const efDept = document.getElementById('exam-filter-department') ? document.getElementById('exam-filter-department').value : 'all';
+      const efSem = document.getElementById('exam-filter-semester') ? document.getElementById('exam-filter-semester').value : 'all';
+      const exDeptEl = document.getElementById('exams-dept-display');
+      if (exDeptEl) exDeptEl.textContent = formatDeptBanner(efDept);
+
+      const sorted = [...state.exams].filter(ex => {
+        const c = getCourse(ex.courseId);
+        if (!c) return false;
+        if (efDept !== 'all' && (c.department || 'عام') !== efDept) return false;
+        if (efSem !== 'all' && String(c.semester) !== efSem) return false;
+        return true;
+      }).sort((a, b) => a.date.localeCompare(b.date));
+      document.getElementById('exams-table-body').innerHTML = sorted.length === 0
+        ? '<tr><td colspan="8" class="p-6 text-center text-slate-400">لا توجد امتحانات مجدولة حالياً</td></tr>'
+        : sorted.map(ex => {
+            const c = getCourse(ex.courseId);
+            const r = getRoom(ex.roomId);
+            const p = getInstructor(ex.proctorId);
+            return `<tr>
+              <td class="p-3.5 font-bold">${ex.date}</td>
+              <td class="p-3.5">${ex.slot}</td>
+              <td class="p-3.5 font-bold text-blue-900">${c ? c.code + ' - ' + c.name : ''}</td>
+              <td class="p-3.5">الفصل ${c ? c.semester : ''}</td>
+              <td class="p-3.5">${r ? r.name + ' (' + r.capacity + ')' : ''}</td>
+              <td class="p-3.5">${p ? p.name : ''}</td>
+              <td class="p-3.5"><span class="px-2 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">مؤكد</span></td>
+              ${currentUserRole === 'admin' ? `<td class="p-3.5 no-print admin-only"><button onclick="deleteExam('${ex.id}')" class="text-red-600 hover:underline text-xs font-bold">حذف</button></td>` : ''}
+            </tr>`;
+          }).join('');
+    }
+    window.deleteExam = function(id) {
+      if (currentUserRole !== 'admin') { showToast('هذا الإجراء متاح لمدير النظام فقط', 'error'); return; }
+      state.exams = state.exams.filter(e => e.id !== id);
+      saveState();
+      renderAll();
+    };
+
+    // Master Data Forms & Tables
+    function renderMasterTables() {
+      document.getElementById('rooms-table-body').innerHTML = state.rooms.map(r => `
+        <tr><td class="p-3 font-bold">${r.name}</td><td class="p-3">${r.type}</td><td class="p-3">${r.capacity} طالب</td>
+        <td class="p-3"><button onclick="deleteMaster('rooms','${r.id}')" class="text-red-600 text-xs font-bold">حذف</button></td></tr>
+      `).join('');
+
+      document.getElementById('instructors-table-body').innerHTML = state.instructors.map(i => `
+        <tr><td class="p-3 font-bold">${i.name}</td><td class="p-3">${i.dept}</td>
+        <td class="p-3"><button onclick="deleteMaster('instructors','${i.id}')" class="text-red-600 text-xs font-bold">حذف</button></td></tr>
+      `).join('');
+
+      const deptBody = document.getElementById('departments-table-body');
+      if (deptBody) {
+        deptBody.innerHTML = (state.departments || []).map((d, idx) => {
+          const count = state.courses.filter(c => c.department === d).length;
+          return `<tr><td class="p-3 font-bold">${d}</td><td class="p-3">${count}</td><td class="p-3"><button onclick="deleteDepartment(${idx})" class="text-red-600 hover:underline text-xs font-bold">حذف</button></td></tr>`;
+        }).join('');
+      }
+
+      document.getElementById('courses-table-body').innerHTML = state.courses.map(c => {
+        const inst = getInstructor(c.instructorId);
+        const hrs = getCourseHours(c);
+        return `<tr><td class="p-3 font-bold">${c.code}</td><td class="p-3">${c.name}</td><td class="p-3">${c.department || 'عام'}</td><td class="p-3">الفصل ${c.semester}</td>
+        <td class="p-3">${inst ? inst.name : ''}</td><td class="p-3">${c.students}</td><td class="p-3">${c.type}</td>
+        <td class="p-3"><span class="px-2 py-0.5 rounded-full text-xs font-bold ${hrs >= 3 ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'}">${hrs} ساعات</span></td>
+        <td class="p-3"><button onclick="deleteMaster('courses','${c.id}')" class="text-red-600 text-xs font-bold">حذف</button></td></tr>`;
+      }).join('');
+    }
+
+    window.deleteMaster = function(type, id) {
+      state[type] = state[type].filter(x => x.id !== id);
+      if (type === 'courses') state.sessions = state.sessions.filter(s => s.courseId !== id);
+      if (type === 'rooms') state.sessions = state.sessions.filter(s => s.roomId !== id);
+      saveState();
+      renderAll();
+    };
+
+    document.getElementById('form-add-room').addEventListener('submit', e => {
+      e.preventDefault();
+      state.rooms.push({
+        id: 'r_' + Date.now(),
+        name: document.getElementById('room-name').value.trim(),
+        capacity: Number(document.getElementById('room-capacity').value),
+        type: document.getElementById('room-type').value
+      });
+      e.target.reset();
+      saveState(); renderAll(); showToast('تمت إضافة القاعة بنجاح');
+    });
+
+    window.deleteDepartment = function(idx) {
+      const name = state.departments[idx];
+      state.departments.splice(idx, 1);
+      saveState(); renderAll();
+      showToast(`تم حذف قسم "${name}" بنجاح`, 'warning');
+    };
+
+    document.getElementById('form-add-department').addEventListener('submit', e => {
+      e.preventDefault();
+      const name = document.getElementById('dept-name-input').value.trim();
+      if (!name) return;
+      if (!state.departments) state.departments = [];
+      if (state.departments.some(d => d.trim() === name)) {
+        showToast('هذا القسم موجود مسبقاً!', 'warning');
+        return;
+      }
+      state.departments.push(name);
+      e.target.reset();
+      saveState(); renderAll(); showToast(`تمت إضافة قسم "${name}" بنجاح`);
+    });
+
+    document.getElementById('form-add-instructor').addEventListener('submit', e => {
+      e.preventDefault();
+      state.instructors.push({
+        id: 'i_' + Date.now(),
+        name: document.getElementById('inst-name').value.trim(),
+        dept: document.getElementById('inst-dept').value.trim()
+      });
+      e.target.reset();
+      saveState(); renderAll(); showToast('تمت إضافة عضو هيئة التدريس بنجاح');
+    });
+
+    document.getElementById('course-type').addEventListener('change', e => {
+      document.getElementById('course-hours').value = (e.target.value === 'معمل') ? '3' : '2';
+    });
+
+    document.getElementById('form-add-course').addEventListener('submit', e => {
+      e.preventDefault();
+      const code = document.getElementById('course-code').value.trim();
+      if (state.courses.some(c => c.code.trim().toLowerCase() === code.toLowerCase())) {
+        showToast(`لا يمكن الإضافة: رمز المقرر (${code}) موجود مسبقاً!`, 'error');
+        return;
+      }
+      state.courses.push({
+        id: 'c_' + Date.now(),
+        code,
+        name: document.getElementById('course-name').value.trim(),
+        department: document.getElementById('course-dept').value.trim() || 'عام',
+        semester: Number(document.getElementById('course-semester').value),
+        instructorId: document.getElementById('course-instructor').value,
+        students: Number(document.getElementById('course-students').value),
+        type: document.getElementById('course-type').value,
+        hours: Number(document.getElementById('course-hours').value) || 2
+      });
+      e.target.reset();
+      saveState(); renderAll(); showToast('تمت إضافة المقرر الدراسي بنجاح');
+    });
+
+    // Conflicts Center
+    function renderConflictsCenter() {
+      const report = getAllScheduleConflicts();
+      const container = document.getElementById('conflicts-detail-list');
+      if (report.length === 0) {
+        container.innerHTML = `<div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-8 text-center">
+          <p class="text-lg font-extrabold text-emerald-900">الجدول الدراسي سليم 100%</p>
+          <p class="text-sm text-emerald-700 mt-1">لم يتم رصد أي تعارضات في القاعات أو الأساتذة أو الدفعات أو السعات.</p>
+        </div>`;
+        return;
+      }
+      container.innerHTML = report.map(r => {
+        const alt = findAlternativeSlotForCourse(r.session.courseId, r.session.id);
+        const altRoom = alt ? getRoom(alt.roomId) : null;
+        return `<div class="bg-white border border-red-300 rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h4 class="font-extrabold text-red-900">${r.course ? r.course.code + ' - ' + r.course.name : ''}</h4>
+            <p class="text-xs text-slate-500 mb-2">الموعد الحالي: ${r.session.day} (${r.session.slot}) | القاعة: ${r.room ? r.room.name : ''}</p>
+            <ul class="list-disc list-inside text-sm text-red-700 space-y-1">
+              ${r.conflicts.map(c => `<li><span class="font-bold">${c.type}:</span> ${c.message}</li>`).join('')}
+            </ul>
+          </div>
+          ${alt ? `<button onclick="applyAlternative('${r.session.id}', '${alt.day}', '${alt.slot}', '${alt.roomId}')" class="px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold whitespace-nowrap">
+            نقل إلى ${alt.day} (${alt.slot}) - ${altRoom ? altRoom.name : ''}
+          </button>` : ''}
+        </div>`;
+      }).join('');
+    }
+
+    window.applyAlternative = function(sessionId, day, slot, roomId) {
+      const s = state.sessions.find(x => x.id === sessionId);
+      if (s) {
+        s.day = day; s.slot = slot; s.roomId = roomId;
+        const parsed = getSessionInterval({ slot });
+        s.startHour = parsed.start; s.duration = parsed.duration;
+        saveState(); renderAll(); showToast('تم نقل المحاضرة وحل التعارض بنجاح');
+      }
+    };
+
+    document.getElementById('btn-resolve-all-conflicts').addEventListener('click', () => {
+      const report = getAllScheduleConflicts();
+      let fixed = 0;
+      for (const r of report) {
+        const alt = findAlternativeSlotForCourse(r.session.courseId, r.session.id);
+        if (alt) {
+          r.session.day = alt.day; r.session.slot = alt.slot; r.session.roomId = alt.roomId; r.session.startHour = alt.startHour; r.session.duration = alt.duration;
+          fixed++;
+        }
+      }
+      saveState(); renderAll();
+      showToast(fixed > 0 ? `تمت معالجة ${fixed} تعارض(ات) تلقائياً` : 'لا توجد تعارضات قابلة للحل التلقائي');
+    });
+
+    // Global action buttons
+    document.getElementById('btn-auto-schedule').addEventListener('click', runAutoSchedule);
+    document.getElementById('dash-auto-schedule').addEventListener('click', runAutoSchedule);
+    document.getElementById('btn-print-timetable').addEventListener('click', () => window.print());
+
+    document.getElementById('dash-simulate-conflict').addEventListener('click', () => {
+      const target = state.courses[1] || state.courses[0];
+      state.sessions.push({ id: 'sim_' + Date.now(), courseId: target.id, day: 'السبت', startHour: 9, duration: 2, slot: '09:00 - 11:00', roomId: 'r1' });
+      saveState(); renderAll();
+      showToast('تمت محاكاة تعارض قاعة في يوم السبت (09:00 - 11:00) للاختبار', 'warning');
+    });
+
+    ['filter-department', 'filter-semester', 'filter-room', 'filter-instructor'].forEach(id => {
+      document.getElementById(id).addEventListener('change', renderTimetable);
+    });
+    ['exam-filter-department', 'exam-filter-semester'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', renderExams);
+    });
+
+    // ==================== IMPORT FROM EXCEL / WORD ====================
+    window.downloadTemplateCSV = function(kind) {
+      let csv = '';
+      let filename = '';
+      if (kind === 'instructors') {
+        csv = '\uFEFFالاسم,التخصص\nد. خالد المنصور,هندسة البرمجيات\nد. ليلى السعيد,الذكاء الاصطناعي\n';
+        filename = 'instructors_template.csv';
+      } else {
+        csv = '\uFEFFالرمز,اسم المقرر,الفصل,الأستاذ,عدد الطلبة,النوع,القسم,الساعات\nCS105,أساسيات الحاسوب,1,د. خالد المنصور,45,نظرية,علوم الحاسوب,2\nCS410,تطبيقات الويب,7,د. ليلى السعيد,30,معمل,علوم الحاسوب,3\n';
+        filename = 'courses_template.csv';
+      }
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+
+    function parseCSVText(text) {
+      return text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => {
+        const sep = line.includes(';') ? ';' : (line.includes('\t') ? '\t' : ',');
+        return line.split(sep).map(c => c.replace(/^["']|["']$/g, '').trim());
+      });
+    }
+
+    async function extractRowsFromFile(file) {
+      const ext = file.name.split('.').pop().toLowerCase();
+      if (ext === 'csv') {
+        const text = await file.text();
+        return parseCSVText(text);
+      }
+      if (ext === 'xlsx' || ext === 'xls') {
+        if (!window.XLSX) throw new Error('مكتبة Excel غير محملة (تأكد من الاتصال بالإنترنت)');
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, { type: 'array' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        return XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' }).map(r => r.map(c => String(c).trim())).filter(r => r.some(Boolean));
+      }
+      if (ext === 'docx') {
+        if (!window.mammoth) throw new Error('مكتبة Word غير محملة (تأكد من الاتصال بالإنترنت)');
+        const buf = await file.arrayBuffer();
+        const res = await mammoth.convertToHtml({ arrayBuffer: buf });
+        const doc = new DOMParser().parseFromString(res.value, 'text/html');
+        const tables = doc.querySelectorAll('table');
+        if (tables.length > 0) {
+          const rows = [];
+          tables.forEach(tbl => {
+            tbl.querySelectorAll('tr').forEach(tr => {
+              const cells = Array.from(tr.querySelectorAll('th,td')).map(td => td.textContent.trim());
+              if (cells.some(Boolean)) rows.push(cells);
+            });
+          });
+          return rows;
+        }
+        const raw = await mammoth.extractRawText({ arrayBuffer: buf });
+        return raw.value.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+          if (l.includes('|')) return l.split('|').map(x => x.trim());
+          if (l.includes(' - ')) return l.split(' - ').map(x => x.trim());
+          if (l.includes('،')) return l.split('،').map(x => x.trim());
+          if (l.includes(',')) return l.split(',').map(x => x.trim());
+          return [l];
+        });
+      }
+      throw new Error('صيغة الملف غير مدعومة. استخدم .xlsx أو .csv أو .docx');
+    }
+
+    function normalizeSemester(val) {
+      const s = String(val || '').trim();
+      const num = parseInt(s.replace(/[^0-9]/g, ''), 10);
+      if (num >= 1 && num <= 8) return num;
+      const map = { 'الأول': 1, 'الاول': 1, 'الثاني': 2, 'الثالث': 3, 'الرابع': 4, 'الخامس': 5, 'السادس': 6, 'السابع': 7, 'الثامن': 8 };
+      for (const [k, v] of Object.entries(map)) { if (s.includes(k)) return v; }
+      return 1;
+    }
+
+    document.getElementById('import-instructors-file').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const rows = await extractRowsFromFile(file);
+        let added = 0;
+        rows.forEach((row, idx) => {
+          const name = (row[0] || '').trim();
+          if (!name) return;
+          if (idx === 0 && /^(الاسم|اسم|name|instructor)/i.test(name)) return;
+          const dept = (row[1] || 'عام').trim();
+          const exists = state.instructors.some(i => i.name.trim() === name);
+          if (!exists) {
+            state.instructors.push({ id: 'i_' + Date.now() + '_' + idx, name, dept });
+            added++;
+          }
+        });
+        saveState(); renderAll();
+        showToast(added > 0 ? `تم استيراد ${added} أستاذ(ة) بنجاح` : 'لم يتم العثور على أسماء جديدة للاستيراد', added > 0 ? 'success' : 'warning');
+      } catch (err) {
+        showToast(err.message || 'تعذر قراءة الملف', 'error');
+      }
+      e.target.value = '';
+    });
+
+    document.getElementById('import-courses-file').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const rows = await extractRowsFromFile(file);
+        let added = 0;
+        rows.forEach((row, idx) => {
+          const code = (row[0] || '').trim();
+          const name = (row[1] || '').trim();
+          if (!code && !name) return;
+          if (idx === 0 && /^(الرمز|رمز|code|المقرر)/i.test(code)) return;
+          const courseCode = code || ('C' + (100 + state.courses.length + idx));
+          const courseName = name || courseCode;
+          if (state.courses.some(c => c.code.trim().toLowerCase() === courseCode.toLowerCase())) return;
+
+          const semester = normalizeSemester(row[2]);
+          const instName = (row[3] || '').trim();
+          let inst = state.instructors.find(i => i.name.trim() === instName || (instName && i.name.includes(instName)));
+          if (!inst && instName) {
+            inst = { id: 'i_' + Date.now() + '_c_' + idx, name: instName, dept: 'عام' };
+            state.instructors.push(inst);
+          }
+          if (!inst && state.instructors.length > 0) inst = state.instructors[0];
+
+          const students = Math.max(5, Math.min(300, parseInt(row[4], 10) || 40));
+          const rawType = String(row[5] || '').trim();
+          const type = (rawType.includes('معمل') || rawType.includes('عمل')) ? 'معمل' : 'نظرية';
+
+          const department = (row[6] || (inst && inst.dept) || 'علوم الحاسوب').trim();
+          const parsedHours = parseInt(row[7], 10);
+          const hours = (parsedHours >= 1 && parsedHours <= 4) ? parsedHours : (type === 'معمل' ? 3 : 2);
+          state.courses.push({
+            id: 'c_' + Date.now() + '_' + idx,
+            code: courseCode,
+            name: courseName,
+            department,
+            semester,
+            instructorId: inst ? inst.id : '',
+            students,
+            type,
+            hours
+          });
+          added++;
+        });
+        saveState(); renderAll();
+        showToast(added > 0 ? `تم استيراد ${added} مقرر(ات) بنجاح` : 'لم يتم العثور على مقررات جديدة للاستيراد', added > 0 ? 'success' : 'warning');
+      } catch (err) {
+        showToast(err.message || 'تعذر قراءة الملف', 'error');
+      }
+      e.target.value = '';
+    });
+
+    function renderInstitutionBranding() {
+      const inst = state.institution || DEFAULT_DATA.institution;
+      const name = inst.name || 'المؤسسة الأكاديمية';
+      const title = inst.platformTitle || 'منظومة إدارة الجداول الدراسية والامتحانات';
+      const sub = inst.subtitle || 'كشف التعارضات وتوزيع القاعات';
+
+      const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+      setTxt('login-inst-name', name);
+      setTxt('login-platform-title', title);
+      setTxt('sidebar-inst-name', name);
+      setTxt('sidebar-platform-title', title);
+      setTxt('sidebar-platform-sub', sub);
+
+      document.querySelectorAll('.inst-name-display').forEach(el => el.textContent = name);
+      document.querySelectorAll('.platform-title-display').forEach(el => el.textContent = title);
+      document.title = `${name} - ${title}`;
+    }
+
+    function renderAll() {
+      renderInstitutionBranding();
+      populateSelects();
+      renderDashboard();
+      renderTimetable();
+      renderExams();
+      renderMasterTables();
+      renderConflictsCenter();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    renderAll();
+  
+    // ==================== ROLE MANAGEMENT (ADMIN vs STUDENT) ====================
+
+    function applyUserRole(role, studentSem) {
+      currentUserRole = role;
+      sessionStorage.setItem('uni_user_role', role);
+      document.getElementById('login-overlay').classList.add('hidden');
+
+      const badge = document.getElementById('role-badge');
+      const isStudent = role === 'student';
+      document.body.classList.toggle('role-student', isStudent);
+
+      document.querySelectorAll('.admin-only').forEach(el => {
+        if (isStudent) el.classList.add('hidden');
+        else el.classList.remove('hidden');
+      });
+
+      if (isStudent) {
+        badge.textContent = 'حساب الطالب (عرض وطباعة فقط)';
+        badge.className = 'py-1.5 px-2.5 rounded-lg bg-emerald-900/60 border border-emerald-700 text-emerald-200 font-bold text-center';
+        if (studentSem && document.getElementById('filter-semester')) {
+          document.getElementById('filter-semester').value = studentSem;
+        }
+        const ttNav = document.querySelector('.nav-btn[data-view="timetable"]');
+        if (ttNav) ttNav.click();
+      } else {
+        badge.textContent = 'الدور: مدير النظام (صلاحيات كاملة)';
+        badge.className = 'py-1.5 px-2.5 rounded-lg bg-blue-900/60 border border-blue-700 text-blue-200 font-bold text-center';
+        const dashNav = document.querySelector('.nav-btn[data-view="dashboard"]');
+        if (dashNav) dashNav.click();
+      }
+      renderAll();
+    }
+
+    window.loginAsStudent = function() {
+      const sem = document.getElementById('login-student-sem').value;
+      applyUserRole('student', sem);
+      showToast('تم الدخول بحساب الطالب (وضع العرض والطباعة)');
+    };
+
+    function getAdminPass() {
+      return localStorage.getItem('uni_admin_pass') || '1234';
+    }
+
+    window.openChangePassModal = function() {
+      const m = document.getElementById('modal-change-pass');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    };
+
+    window.closeChangePassModal = function() {
+      const m = document.getElementById('modal-change-pass');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+      document.getElementById('form-change-pass').reset();
+    };
+
+    document.getElementById('form-change-pass').addEventListener('submit', e => {
+      e.preventDefault();
+      const oldP = document.getElementById('old-admin-pass').value.trim();
+      const newP = document.getElementById('new-admin-pass').value.trim();
+      const confP = document.getElementById('confirm-admin-pass').value.trim();
+      if (oldP !== getAdminPass()) {
+        showToast('رمز المرور الحالي غير صحيح', 'error');
+        return;
+      }
+      if (newP.length < 3) {
+        showToast('يجب أن يكون الرمز الجديد 3 أحرف أو أرقام على الأقل', 'warning');
+        return;
+      }
+      if (newP !== confP) {
+        showToast('رمز المرور الجديد وتأكيده غير متطابقين', 'error');
+        return;
+      }
+      localStorage.setItem('uni_admin_pass', newP);
+      closeChangePassModal();
+      showToast('تم تغيير رمز مرور المدير بنجاح');
+    });
+
+    window.loginAsAdmin = function() {
+      const pass = document.getElementById('login-admin-pass').value.trim();
+      if (pass !== getAdminPass()) {
+        showToast('رمز المرور غير صحيح', 'error');
+        return;
+      }
+      document.getElementById('login-admin-pass').value = '';
+      applyUserRole('admin');
+      showToast('تم الدخول كمدير النظام');
+    };
+
+    window.logoutToRoleScreen = function() {
+      sessionStorage.removeItem('uni_user_role');
+      currentUserRole = '';
+      document.getElementById('login-overlay').classList.remove('hidden');
+      if (window.lucide) lucide.createIcons();
+    };
+
+    if (currentUserRole === 'admin' || currentUserRole === 'student') {
+      applyUserRole(currentUserRole);
+    }
+
+  </script>
+</body>
+</html>
